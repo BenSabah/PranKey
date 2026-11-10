@@ -13,6 +13,8 @@ public sealed class KeyboardPrankService : IDisposable
     private const int WmKeyDown = 0x0100;
     private const uint LlkhfExtended = 0x01;
     private const uint LlkhfInjected = 0x10;
+    private const uint LlkhfAltDown = 0x20;
+    private const uint MapVkVkToChar = 2;
 
     private const uint InputKeyboard = 1;
     private const uint KeyEventFExtendedKey = 0x0001;
@@ -113,7 +115,8 @@ public sealed class KeyboardPrankService : IDisposable
         {
             KbdLlHookStruct hookData = (KbdLlHookStruct)Marshal.PtrToStructure(lParam, typeof(KbdLlHookStruct));
             bool isInjected = (hookData.flags & LlkhfInjected) != 0 || hookData.dwExtraInfo == MagicExtraInfo;
-            if (!isInjected)
+            bool isAltDown = (hookData.flags & LlkhfAltDown) != 0;
+            if (!isInjected && !isAltDown && !IsAnyModifierHeld() && IsRegularCharacterKey(hookData.vkCode))
             {
                 bool shouldTrigger = false;
                 lock (_stateLock)
@@ -176,5 +179,27 @@ public sealed class KeyboardPrankService : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
     [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)] private static extern IntPtr GetModuleHandle(string? lpModuleName);
+        private static bool IsAnyModifierHeld()
+    {
+        int[] mods = { 0x10, 0xA0, 0xA1, 0x11, 0xA2, 0xA3, 0x12, 0xA4, 0xA5, 0x5B, 0x5C };
+        foreach (int vk in mods)
+            if ((GetAsyncKeyState(vk) & 0x8000) != 0) return true;
+        return false;
+    }
+
+    private static bool IsRegularCharacterKey(uint vkCode)
+    {
+        IntPtr fg = GetForegroundWindow();
+        uint tid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
+        uint mapped = MapVirtualKeyEx(vkCode, MapVkVkToChar, GetKeyboardLayout(tid));
+        if (mapped == 0 || (mapped & 0x80000000u) != 0) return false;
+        return !char.IsControl((char)(mapped & 0xFFFF));
+    }
+
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint idThread);
+    [DllImport("user32.dll")] private static extern uint MapVirtualKeyEx(uint uCode, uint uMapType, IntPtr dwhkl);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 }
