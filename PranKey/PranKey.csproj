@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -6,8 +6,13 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>PranKey</RootNamespace>
     <AssemblyName>PranKey</AssemblyName>
+    <ApplicationIcon>..\Assets\icon.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\Assets\icon.ico" LogicalName="PranKey.icon.ico" />
+  </ItemGroup>
 
 </Project>

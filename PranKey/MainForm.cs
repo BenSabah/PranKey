@@ -20,13 +20,14 @@ public sealed class MainForm : Form
     private readonly Label _totalLabel;
     private readonly Label _lastPrankLabel;
 
-    public MainForm(KeyboardPrankService prankService)
+    public MainForm(KeyboardPrankService prankService, Icon appIcon)
     {
         _prankService = prankService;
         _stateChangedHandler = (_, _) => UpdateUi();
         _prankService.StateChanged += _stateChangedHandler;
 
         Text = "PranKey";
+        Icon = appIcon;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
