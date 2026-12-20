@@ -99,8 +99,8 @@ public sealed class KeyboardPrankService : IDisposable
     private bool _disposed;
     private uint _suppressedVk;
 
-    private int _minKeys = 20;
-    private int _maxKeys = 50;
+    private int _minKeys = 50;
+    private int _maxKeys = 70;
     private int _keysTyped;
     private int _nextThreshold;
     private int _totalPranks;
@@ -150,7 +150,7 @@ public sealed class KeyboardPrankService : IDisposable
         }
     }
 
-    public KeyboardPrankService(int minKeys = 20, int maxKeys = 50)
+    public KeyboardPrankService(int minKeys = 50, int maxKeys = 70)
     {
         _hookProc = HookCallback;
         _syncContext = SynchronizationContext.Current;

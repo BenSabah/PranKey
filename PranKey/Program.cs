@@ -29,7 +29,7 @@ internal sealed class PrankApplicationContext : ApplicationContext
 
     public PrankApplicationContext()
     {
-        _prankService = new KeyboardPrankService(minKeys: 20, maxKeys: 50);
+        _prankService = new KeyboardPrankService(minKeys: 50, maxKeys: 70);
         _appIcon = LoadEmbeddedIcon();
         _trayAppIcon = new Icon(_appIcon, SystemInformation.SmallIconSize);
 
