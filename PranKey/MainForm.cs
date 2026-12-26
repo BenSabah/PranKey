@@ -103,6 +103,7 @@ public sealed class MainForm : Form
         _repeatCheckBox.CheckedChanged += (_, _) =>
         {
             _prankService.EnableRepeat = _repeatCheckBox.Checked;
+            SettingsStore.Save(_prankService);
         };
 
         _dropCheckBox = new CheckBox
@@ -115,6 +116,7 @@ public sealed class MainForm : Form
         _dropCheckBox.CheckedChanged += (_, _) =>
         {
             _prankService.EnableDrop = _dropCheckBox.Checked;
+            SettingsStore.Save(_prankService);
         };
 
         _nearbyCheckBox = new CheckBox
@@ -127,6 +129,7 @@ public sealed class MainForm : Form
         _nearbyCheckBox.CheckedChanged += (_, _) =>
         {
             _prankService.EnableNearby = _nearbyCheckBox.Checked;
+            SettingsStore.Save(_prankService);
         };
 
         prankGroup.Controls.AddRange(new Control[] { _repeatCheckBox, _dropCheckBox, _nearbyCheckBox });
@@ -198,6 +201,7 @@ public sealed class MainForm : Form
         }
 
         _prankService.SetRange((int)_minKeysInput.Value, (int)_maxKeysInput.Value);
+        SettingsStore.Save(_prankService);
     }
 
     private void ToggleService()

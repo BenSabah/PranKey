@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Threading;
@@ -29,7 +29,13 @@ internal sealed class PrankApplicationContext : ApplicationContext
 
     public PrankApplicationContext()
     {
-        _prankService = new KeyboardPrankService(minKeys: 50, maxKeys: 70);
+        AppSettings settings = SettingsStore.Load();
+        _prankService = new KeyboardPrankService(settings.MinKeys, settings.MaxKeys)
+        {
+            EnableRepeat = settings.EnableRepeat,
+            EnableDrop = settings.EnableDrop,
+            EnableNearby = settings.EnableNearby
+        };
         _appIcon = LoadEmbeddedIcon();
         _trayAppIcon = new Icon(_appIcon, SystemInformation.SmallIconSize);
 
