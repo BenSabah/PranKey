@@ -35,13 +35,8 @@ public sealed class KeyboardPrankService : IDisposable
     private const int VkMenu = 0x12; // Alt
     private const int VkLWin = 0x5B;
     private const int VkRWin = 0x5C;
-    private const int VkLShift = 0xA0;
-    private const int VkRShift = 0xA1;
-    private const int VkLControl = 0xA2;
-    private const int VkRControl = 0xA3;
-    private const int VkLMenu = 0xA4;
-    private const int VkRMenu = 0xA5;
 
+    private static readonly int InputSize = Marshal.SizeOf<INPUT>();
     private static readonly UIntPtr MagicExtraInfo = new(0x50524E4Bu); // "PRNK"
 
     // Physical QWERTY neighbor map by virtual key so finger-slips work on any installed layout.
@@ -95,9 +90,9 @@ public sealed class KeyboardPrankService : IDisposable
     private readonly Random _random = new();
     private readonly object _stateLock = new();
 
+    private readonly HashSet<uint> _suppressedVks = new();
     private IntPtr _hookHandle = IntPtr.Zero;
     private bool _disposed;
-    private uint _suppressedVk;
 
     private int _minKeys = 50;
     private int _maxKeys = 70;
@@ -228,7 +223,7 @@ public sealed class KeyboardPrankService : IDisposable
 
         UnhookWindowsHookEx(_hookHandle);
         _hookHandle = IntPtr.Zero;
-        _suppressedVk = 0;
+        _suppressedVks.Clear();
         OnStateChanged();
     }
 
@@ -266,18 +261,17 @@ public sealed class KeyboardPrankService : IDisposable
         if (nCode >= 0)
         {
             int msg = wParam.ToInt32();
-            if (msg == WmKeyUp && _suppressedVk != 0)
+            if (msg == WmKeyUp && _suppressedVks.Count > 0)
             {
-                KbdLlHookStruct upData = (KbdLlHookStruct)Marshal.PtrToStructure(lParam, typeof(KbdLlHookStruct));
-                if (upData.vkCode == _suppressedVk)
+                KbdLlHookStruct upData = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
+                if (_suppressedVks.Remove(upData.vkCode))
                 {
-                    _suppressedVk = 0;
                     return (IntPtr)1;
                 }
             }
-            else if (msg == WmKeyDown)
+            else if (msg == WmKeyDown && (_enableRepeat || _enableDrop || _enableNearby))
             {
-                KbdLlHookStruct hookData = (KbdLlHookStruct)Marshal.PtrToStructure(lParam, typeof(KbdLlHookStruct));
+                KbdLlHookStruct hookData = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
 
                 bool isInjected = (hookData.flags & LlkhfInjected) != 0 || hookData.dwExtraInfo == MagicExtraInfo;
                 bool isAltDown = (hookData.flags & LlkhfAltDown) != 0;
@@ -299,13 +293,13 @@ public sealed class KeyboardPrankService : IDisposable
                         }
                         else if (mode == PrankMode.Drop)
                         {
-                            _suppressedVk = hookData.vkCode;
+                            _suppressedVks.Add(hookData.vkCode);
                             PostToCaller(OnStateChanged);
                             return (IntPtr)1;
                         }
                         else if (mode == PrankMode.Nearby)
                         {
-                            _suppressedVk = hookData.vkCode;
+                            _suppressedVks.Add(hookData.vkCode);
                             ushort nearbyVk = (ushort)nearbyKey;
                             ushort nearbyScan = (ushort)MapVirtualKeyEx(nearbyVk, MapVkVkToVsc, layout);
                             PostToCaller(() =>
@@ -350,9 +344,6 @@ public sealed class KeyboardPrankService : IDisposable
                 return false;
             }
 
-            _keysTyped = 0;
-            RollNextThresholdLocked();
-
             int pick = _random.Next(enabledCount);
             PrankMode chosen = PrankMode.Repeat;
             int idx = 0;
@@ -387,9 +378,14 @@ public sealed class KeyboardPrankService : IDisposable
                 }
                 else
                 {
+                    // No valid nearby key for this character; keep the counter armed for the next eligible key.
+                    _keysTyped = _nextThreshold;
                     return false;
                 }
             }
+
+            _keysTyped = 0;
+            RollNextThresholdLocked();
 
             selectedMode = chosen;
             _totalPranks++;
@@ -424,14 +420,8 @@ public sealed class KeyboardPrankService : IDisposable
     private static bool IsAnyModifierHeld()
     {
         return IsKeyDown(VkShift)
-            || IsKeyDown(VkLShift)
-            || IsKeyDown(VkRShift)
             || IsKeyDown(VkControl)
-            || IsKeyDown(VkLControl)
-            || IsKeyDown(VkRControl)
             || IsKeyDown(VkMenu)
-            || IsKeyDown(VkLMenu)
-            || IsKeyDown(VkRMenu)
             || IsKeyDown(VkLWin)
             || IsKeyDown(VkRWin);
     }
@@ -497,7 +487,7 @@ public sealed class KeyboardPrankService : IDisposable
             }
         };
 
-        _ = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        _ = SendInput((uint)inputs.Length, inputs, InputSize);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -559,14 +549,14 @@ public sealed class KeyboardPrankService : IDisposable
         public ushort wParamH;
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool UnhookWindowsHookEx(IntPtr hhk);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
