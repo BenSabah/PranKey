@@ -31,7 +31,6 @@ internal static class SettingsStore
             using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RegistryPath, writable: false);
             if (key == null)
             {
-                Save(settings);
                 return settings;
             }
 
