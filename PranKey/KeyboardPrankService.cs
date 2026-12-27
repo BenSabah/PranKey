@@ -21,6 +21,7 @@ public sealed class KeyboardPrankService : IDisposable
     private const int WmKeyDown = 0x0100;
     private const int WmKeyUp = 0x0101;
     private const int WmSysKeyUp = 0x0105;
+    private const uint VkBack = 0x08;
     private const uint LlkhfExtended = 0x01;
     private const uint LlkhfInjected = 0x10;
     private const uint LlkhfAltDown = 0x20;
@@ -36,6 +37,8 @@ public sealed class KeyboardPrankService : IDisposable
     private const int VkMenu = 0x12; // Alt
     private const int VkLWin = 0x5B;
     private const int VkRWin = 0x5C;
+
+    private const string TogglePhrase = "prankey";
 
     private static readonly int InputSize = Marshal.SizeOf<INPUT>();
     private static readonly UIntPtr MagicExtraInfo = new(0x50524E4Bu); // "PRNK"
@@ -93,7 +96,9 @@ public sealed class KeyboardPrankService : IDisposable
 
     private readonly HashSet<uint> _suppressedVks = new();
     private IntPtr _hookHandle = IntPtr.Zero;
+    private bool _enabled;
     private bool _disposed;
+    private int _toggleMatchLength;
 
     private int _minKeys = 50;
     private int _maxKeys = 70;
@@ -108,7 +113,7 @@ public sealed class KeyboardPrankService : IDisposable
 
     public event EventHandler? StateChanged;
 
-    public bool IsRunning => _hookHandle != IntPtr.Zero;
+    public bool IsRunning => _hookHandle != IntPtr.Zero && _enabled;
     public int MinKeys => _minKeys;
     public int MaxKeys => _maxKeys;
     public int KeysTyped => _keysTyped;
@@ -202,7 +207,23 @@ public sealed class KeyboardPrankService : IDisposable
             throw new ObjectDisposedException(nameof(KeyboardPrankService));
         }
 
-        if (IsRunning)
+        if (_hookHandle == IntPtr.Zero)
+        {
+            using Process currentProcess = Process.GetCurrentProcess();
+            using ProcessModule? currentModule = currentProcess.MainModule;
+            IntPtr moduleHandle = currentModule != null
+                ? GetModuleHandle(currentModule.ModuleName)
+                : IntPtr.Zero;
+
+            _hookHandle = SetWindowsHookEx(WhKeyboardLl, _hookProc, moduleHandle, 0);
+            if (_hookHandle == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                throw new Win32Exception(error, "Failed to install global keyboard hook.");
+            }
+        }
+
+        if (_enabled)
         {
             return;
         }
@@ -216,31 +237,18 @@ public sealed class KeyboardPrankService : IDisposable
             }
         }
 
-        using Process currentProcess = Process.GetCurrentProcess();
-        using ProcessModule? currentModule = currentProcess.MainModule;
-        IntPtr moduleHandle = currentModule != null
-            ? GetModuleHandle(currentModule.ModuleName)
-            : IntPtr.Zero;
-
-        _hookHandle = SetWindowsHookEx(WhKeyboardLl, _hookProc, moduleHandle, 0);
-        if (_hookHandle == IntPtr.Zero)
-        {
-            int error = Marshal.GetLastWin32Error();
-            throw new Win32Exception(error, "Failed to install global keyboard hook.");
-        }
-
+        _enabled = true;
         OnStateChanged();
     }
 
     public void Stop()
     {
-        if (!IsRunning)
+        if (!_enabled)
         {
             return;
         }
 
-        UnhookWindowsHookEx(_hookHandle);
-        _hookHandle = IntPtr.Zero;
+        _enabled = false;
         _suppressedVks.Clear();
         OnStateChanged();
     }
@@ -265,7 +273,15 @@ public sealed class KeyboardPrankService : IDisposable
             return;
         }
 
-        Stop();
+        _enabled = false;
+        if (_hookHandle != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_hookHandle);
+            _hookHandle = IntPtr.Zero;
+        }
+
+        _suppressedVks.Clear();
+        _toggleMatchLength = 0;
         _disposed = true;
     }
 
@@ -287,60 +303,85 @@ public sealed class KeyboardPrankService : IDisposable
                     return (IntPtr)1;
                 }
             }
-            else if (msg == WmKeyDown && (_enableRepeat || _enableDrop || _enableNearby))
+            else if (msg == WmKeyDown)
             {
                 KbdLlHookStruct hookData = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
 
                 bool isInjected = (hookData.flags & LlkhfInjected) != 0 || hookData.dwExtraInfo == MagicExtraInfo;
                 bool isAltDown = (hookData.flags & LlkhfAltDown) != 0;
-                if (!isInjected && !isAltDown && !IsAnyModifierHeld() && IsRegularCharacterKey(hookData.vkCode, out IntPtr layout))
+                if (!isInjected && !isAltDown && !IsNonShiftModifierHeld())
                 {
-                    if (TrySelectPrankOnHit((Keys)hookData.vkCode, out PrankMode mode, out Keys nearbyKey))
+                    if (hookData.vkCode == VkBack)
                     {
-                        bool isExtended = (hookData.flags & LlkhfExtended) != 0;
-                        ushort vk = (ushort)hookData.vkCode;
-                        ushort scan = (ushort)hookData.scanCode;
-
-                        if (mode == PrankMode.Repeat)
+                        if (_toggleMatchLength > 0)
                         {
-                            PostToCaller(() =>
-                            {
-                                if (!IsRunning)
-                                {
-                                    return;
-                                }
-
-                                SendKeyPress(vk, scan, isExtended);
-                                OnStateChanged();
-                            });
-                        }
-                        else if (mode == PrankMode.Drop)
-                        {
-                            _suppressedVks.Add(hookData.vkCode);
-                            PostToCaller(OnStateChanged);
-                            return (IntPtr)1;
-                        }
-                        else if (mode == PrankMode.Nearby)
-                        {
-                            _suppressedVks.Add(hookData.vkCode);
-                            ushort nearbyVk = (ushort)nearbyKey;
-                            ushort nearbyScan = (ushort)MapVirtualKeyEx(nearbyVk, MapVkVkToVsc, layout);
-                            PostToCaller(() =>
-                            {
-                                if (!IsRunning)
-                                {
-                                    return;
-                                }
-
-                                SendKeyPress(nearbyVk, nearbyScan, false);
-                                OnStateChanged();
-                            });
-                            return (IntPtr)1;
+                            _toggleMatchLength--;
                         }
                     }
-                    else
+                    else if (IsRegularCharacterKey(hookData.vkCode, out IntPtr layout, out char ch))
                     {
-                        PostToCaller(OnStateChanged);
+                        if (TryMatchTogglePhrase(ch))
+                        {
+                            _enabled = !_enabled;
+                            if (!_enabled)
+                            {
+                                _suppressedVks.Clear();
+                            }
+
+                            PostToCaller(OnStateChanged);
+                            return CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+                        }
+
+                        if (_enabled && (_enableRepeat || _enableDrop || _enableNearby) && !IsKeyDown(VkShift))
+                        {
+                            if (TrySelectPrankOnHit((Keys)hookData.vkCode, out PrankMode mode, out Keys nearbyKey))
+                            {
+                                bool isExtended = (hookData.flags & LlkhfExtended) != 0;
+                                ushort vk = (ushort)hookData.vkCode;
+                                ushort scan = (ushort)hookData.scanCode;
+
+                                if (mode == PrankMode.Repeat)
+                                {
+                                    PostToCaller(() =>
+                                    {
+                                        if (!IsRunning)
+                                        {
+                                            return;
+                                        }
+
+                                        SendKeyPress(vk, scan, isExtended);
+                                        OnStateChanged();
+                                    });
+                                }
+                                else if (mode == PrankMode.Drop)
+                                {
+                                    _suppressedVks.Add(hookData.vkCode);
+                                    PostToCaller(OnStateChanged);
+                                    return (IntPtr)1;
+                                }
+                                else if (mode == PrankMode.Nearby)
+                                {
+                                    _suppressedVks.Add(hookData.vkCode);
+                                    ushort nearbyVk = (ushort)nearbyKey;
+                                    ushort nearbyScan = (ushort)MapVirtualKeyEx(nearbyVk, MapVkVkToVsc, layout);
+                                    PostToCaller(() =>
+                                    {
+                                        if (!IsRunning)
+                                        {
+                                            return;
+                                        }
+
+                                        SendKeyPress(nearbyVk, nearbyScan, false);
+                                        OnStateChanged();
+                                    });
+                                    return (IntPtr)1;
+                                }
+                            }
+                            else
+                            {
+                                PostToCaller(OnStateChanged);
+                            }
+                        }
                     }
                 }
             }
@@ -449,10 +490,28 @@ public sealed class KeyboardPrankService : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private static bool IsAnyModifierHeld()
+    private bool TryMatchTogglePhrase(char ch)
     {
-        return IsKeyDown(VkShift)
-            || IsKeyDown(VkControl)
+        char lower = char.ToLowerInvariant(ch);
+        if (lower == TogglePhrase[_toggleMatchLength])
+        {
+            _toggleMatchLength++;
+            if (_toggleMatchLength == TogglePhrase.Length)
+            {
+                _toggleMatchLength = 0;
+                return true;
+            }
+
+            return false;
+        }
+
+        _toggleMatchLength = lower == TogglePhrase[0] ? 1 : 0;
+        return false;
+    }
+
+    private static bool IsNonShiftModifierHeld()
+    {
+        return IsKeyDown(VkControl)
             || IsKeyDown(VkMenu)
             || IsKeyDown(VkLWin)
             || IsKeyDown(VkRWin);
@@ -463,8 +522,9 @@ public sealed class KeyboardPrankService : IDisposable
         return (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
     }
 
-    private static bool IsRegularCharacterKey(uint vkCode, out IntPtr keyboardLayout)
+    private static bool IsRegularCharacterKey(uint vkCode, out IntPtr keyboardLayout, out char ch)
     {
+        ch = '\0';
         IntPtr foregroundWindow = GetForegroundWindow();
         uint threadId = foregroundWindow != IntPtr.Zero
             ? GetWindowThreadProcessId(foregroundWindow, out _)
@@ -477,7 +537,7 @@ public sealed class KeyboardPrankService : IDisposable
             return false;
         }
 
-        char ch = (char)(mapped & 0xFFFF);
+        ch = (char)(mapped & 0xFFFF);
         return !char.IsControl(ch);
     }
 
