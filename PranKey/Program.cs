@@ -73,6 +73,7 @@ internal sealed class PrankApplicationContext : ApplicationContext
         }
         catch (Exception ex)
         {
+            UpdateTray();
             MessageBox.Show(
                 $"Could not start keyboard hook: {ex.Message}",
                 "PranKey",

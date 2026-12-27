@@ -188,6 +188,7 @@ public sealed class KeyboardPrankService : IDisposable
             if (_nextThreshold < _minKeys || _nextThreshold > _maxKeys)
             {
                 RollNextThresholdLocked();
+                _keysTyped = 0;
             }
         }
 
@@ -211,6 +212,7 @@ public sealed class KeyboardPrankService : IDisposable
             if (_nextThreshold < _minKeys || _nextThreshold > _maxKeys)
             {
                 RollNextThresholdLocked();
+                _keysTyped = 0;
             }
         }
 
@@ -303,6 +305,11 @@ public sealed class KeyboardPrankService : IDisposable
                         {
                             PostToCaller(() =>
                             {
+                                if (!IsRunning)
+                                {
+                                    return;
+                                }
+
                                 SendKeyPress(vk, scan, isExtended);
                                 OnStateChanged();
                             });
@@ -320,6 +327,11 @@ public sealed class KeyboardPrankService : IDisposable
                             ushort nearbyScan = (ushort)MapVirtualKeyEx(nearbyVk, MapVkVkToVsc, layout);
                             PostToCaller(() =>
                             {
+                                if (!IsRunning)
+                                {
+                                    return;
+                                }
+
                                 SendKeyPress(nearbyVk, nearbyScan, false);
                                 OnStateChanged();
                             });
