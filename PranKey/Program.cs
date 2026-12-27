@@ -11,6 +11,12 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        using var singleInstance = new Mutex(initiallyOwned: true, @"Local\PranKey.SingleInstance", out bool isNewInstance);
+        if (!isNewInstance)
+        {
+            return;
+        }
+
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());

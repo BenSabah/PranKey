@@ -20,6 +20,7 @@ public sealed class KeyboardPrankService : IDisposable
     private const int WhKeyboardLl = 13;
     private const int WmKeyDown = 0x0100;
     private const int WmKeyUp = 0x0101;
+    private const int WmSysKeyUp = 0x0105;
     private const uint LlkhfExtended = 0x01;
     private const uint LlkhfInjected = 0x10;
     private const uint LlkhfAltDown = 0x20;
@@ -120,6 +121,11 @@ public sealed class KeyboardPrankService : IDisposable
         get => _enableRepeat;
         set
         {
+            if (_enableRepeat == value)
+            {
+                return;
+            }
+
             _enableRepeat = value;
             OnStateChanged();
         }
@@ -130,6 +136,11 @@ public sealed class KeyboardPrankService : IDisposable
         get => _enableDrop;
         set
         {
+            if (_enableDrop == value)
+            {
+                return;
+            }
+
             _enableDrop = value;
             OnStateChanged();
         }
@@ -140,6 +151,11 @@ public sealed class KeyboardPrankService : IDisposable
         get => _enableNearby;
         set
         {
+            if (_enableNearby == value)
+            {
+                return;
+            }
+
             _enableNearby = value;
             OnStateChanged();
         }
@@ -261,7 +277,7 @@ public sealed class KeyboardPrankService : IDisposable
         if (nCode >= 0)
         {
             int msg = wParam.ToInt32();
-            if (msg == WmKeyUp && _suppressedVks.Count > 0)
+            if ((msg == WmKeyUp || msg == WmSysKeyUp) && _suppressedVks.Count > 0)
             {
                 KbdLlHookStruct upData = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
                 if (_suppressedVks.Remove(upData.vkCode))
@@ -367,6 +383,10 @@ public sealed class KeyboardPrankService : IDisposable
                 if (NearbyKeyMap.TryGetValue(key, out Keys[]? neighbors) && neighbors.Length > 0)
                 {
                     nearbyKey = neighbors[_random.Next(neighbors.Length)];
+                }
+                else if (repeat && drop)
+                {
+                    chosen = _random.Next(2) == 0 ? PrankMode.Repeat : PrankMode.Drop;
                 }
                 else if (repeat)
                 {

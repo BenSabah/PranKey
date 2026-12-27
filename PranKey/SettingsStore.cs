@@ -80,14 +80,10 @@ internal static class SettingsStore
     private static int ReadClampedInt(RegistryKey key, string name, int fallback, int min, int max)
     {
         object? raw = key.GetValue(name);
-        if (raw is int value)
-        {
-            if (value < min) return min;
-            if (value > max) return max;
-            return value;
-        }
-
-        return fallback;
+        int value = raw is int intValue ? intValue : fallback;
+        if (value < min) return min;
+        if (value > max) return max;
+        return value;
     }
 
     private static bool ReadBool(RegistryKey key, string name, bool fallback)
