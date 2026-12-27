@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release (net48)
+        run: msbuild PranKey/PranKey.csproj /t:restore,build /p:Configuration=Release /nologo /v:minimal
+
+      - name: Upload artifact (workflow runs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PranKey-win
+          path: PranKey\bin\Release\net48\PranKey.exe
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: PranKey\bin\Release\net48\PranKey.exe
