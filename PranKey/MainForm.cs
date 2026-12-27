@@ -34,6 +34,10 @@ public sealed class MainForm : Form
         _bodyFont = new Font("Segoe UI", 9.5f);
         _statusFont = new Font("Segoe UI", 10.5f, FontStyle.Bold);
 
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        AutoScaleMode = AutoScaleMode.Dpi;
+
         Text = "PranKey";
         Icon = appIcon;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -191,6 +195,8 @@ public sealed class MainForm : Form
             _resetButton
         });
 
+        ResumeLayout(false);
+        PerformLayout();
         UpdateUi();
     }
 
