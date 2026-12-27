@@ -1,6 +1,8 @@
-<p align="center">
-  <img src="Assets/logo.png" alt="PranKey logo" />
-</p>
+<div align="center">
+
+![PranKey logo](Assets/logo.png)
+
+</div>
 
 # PranKey
 
