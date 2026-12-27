@@ -21,11 +21,15 @@ internal static class Program
 internal sealed class PrankApplicationContext : ApplicationContext
 {
     private readonly KeyboardPrankService _prankService;
+    private readonly EventHandler _stateChangedHandler;
     private readonly Icon _appIcon;
     private readonly Icon _trayAppIcon;
+    private readonly ContextMenuStrip _trayMenu;
     private readonly NotifyIcon _trayIcon;
     private readonly ToolStripMenuItem _toggleItem;
     private MainForm? _mainForm;
+    private string _lastTrayText = string.Empty;
+    private bool _exiting;
 
     public PrankApplicationContext()
     {
@@ -39,22 +43,23 @@ internal sealed class PrankApplicationContext : ApplicationContext
         _appIcon = LoadEmbeddedIcon();
         _trayAppIcon = new Icon(_appIcon, SystemInformation.SmallIconSize);
 
-        var trayMenu = new ContextMenuStrip();
+        _trayMenu = new ContextMenuStrip();
         var showItem = new ToolStripMenuItem("Show Controls", null, (_, _) => ShowControls());
         _toggleItem = new ToolStripMenuItem("Pause", null, (_, _) => ToggleService());
         var exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitThread());
-        trayMenu.Items.AddRange(new ToolStripItem[] { showItem, _toggleItem, new ToolStripSeparator(), exitItem });
+        _trayMenu.Items.AddRange(new ToolStripItem[] { showItem, _toggleItem, new ToolStripSeparator(), exitItem });
 
         _trayIcon = new NotifyIcon
         {
             Text = "PranKey",
             Icon = _trayAppIcon,
-            ContextMenuStrip = trayMenu,
+            ContextMenuStrip = _trayMenu,
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => ShowControls();
 
-        _prankService.StateChanged += (_, _) => UpdateTray();
+        _stateChangedHandler = (_, _) => UpdateTray();
+        _prankService.StateChanged += _stateChangedHandler;
 
         try
         {
@@ -87,7 +92,7 @@ internal sealed class PrankApplicationContext : ApplicationContext
     {
         if (_mainForm == null || _mainForm.IsDisposed)
         {
-            _mainForm = new MainForm(_prankService, _appIcon);
+            _mainForm = new MainForm(_prankService, _appIcon, ToggleService);
             _mainForm.FormClosed += (_, _) => _mainForm = null;
             _mainForm.Show();
             return;
@@ -113,6 +118,7 @@ internal sealed class PrankApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             MessageBox.Show(
+                _mainForm,
                 $"Could not start keyboard hook: {ex.Message}",
                 "PranKey",
                 MessageBoxButtons.OK,
@@ -122,19 +128,38 @@ internal sealed class PrankApplicationContext : ApplicationContext
 
     private void UpdateTray()
     {
+        if (_exiting)
+        {
+            return;
+        }
+
         bool running = _prankService.IsRunning;
-        _toggleItem.Text = running ? "Pause" : "Start";
-        _trayIcon.Text = running
+        string toggleText = running ? "Pause" : "Start";
+        if (!string.Equals(_toggleItem.Text, toggleText, StringComparison.Ordinal))
+        {
+            _toggleItem.Text = toggleText;
+        }
+
+        string text = running
             ? $"PranKey ({_prankService.KeysTyped}/{_prankService.NextThreshold})"
             : "PranKey (Paused)";
+
+        if (!string.Equals(text, _lastTrayText, StringComparison.Ordinal))
+        {
+            _lastTrayText = text;
+            _trayIcon.Text = text;
+        }
     }
 
     protected override void ExitThreadCore()
     {
+        _exiting = true;
+        _prankService.StateChanged -= _stateChangedHandler;
         _mainForm?.Close();
         _prankService.Dispose();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+        _trayMenu.Dispose();
         _trayAppIcon.Dispose();
         _appIcon.Dispose();
         base.ExitThreadCore();

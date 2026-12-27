@@ -7,7 +7,10 @@ namespace PranKey;
 public sealed class MainForm : Form
 {
     private readonly KeyboardPrankService _prankService;
+    private readonly Action _toggleService;
     private readonly EventHandler _stateChangedHandler;
+    private readonly Font _bodyFont;
+    private readonly Font _statusFont;
     private readonly Label _statusLabel;
     private readonly Button _toggleButton;
     private readonly Button _resetButton;
@@ -19,12 +22,17 @@ public sealed class MainForm : Form
     private readonly Label _progressLabel;
     private readonly Label _totalLabel;
     private readonly Label _lastPrankLabel;
+    private bool _updatingRange;
 
-    public MainForm(KeyboardPrankService prankService, Icon appIcon)
+    public MainForm(KeyboardPrankService prankService, Icon appIcon, Action toggleService)
     {
         _prankService = prankService;
+        _toggleService = toggleService;
         _stateChangedHandler = (_, _) => UpdateUi();
         _prankService.StateChanged += _stateChangedHandler;
+
+        _bodyFont = new Font("Segoe UI", 9.5f);
+        _statusFont = new Font("Segoe UI", 10.5f, FontStyle.Bold);
 
         Text = "PranKey";
         Icon = appIcon;
@@ -32,13 +40,13 @@ public sealed class MainForm : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(340, 342);
-        Font = new Font("Segoe UI", 9.5f);
+        Font = _bodyFont;
 
         _statusLabel = new Label
         {
             Location = new Point(16, 14),
             Size = new Size(308, 24),
-            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+            Font = _statusFont,
             Text = "Status: Stopped"
         };
 
@@ -161,7 +169,7 @@ public sealed class MainForm : Form
             Location = new Point(16, 304),
             Size = new Size(148, 28)
         };
-        _toggleButton.Click += (_, _) => ToggleService();
+        _toggleButton.Click += (_, _) => _toggleService();
 
         _resetButton = new Button
         {
@@ -188,48 +196,38 @@ public sealed class MainForm : Form
 
     private void RangeChanged(object? sender, EventArgs e)
     {
-        if (_minKeysInput.Value > _maxKeysInput.Value)
+        if (_updatingRange)
         {
-            if (sender == _minKeysInput)
+            return;
+        }
+
+        _updatingRange = true;
+        try
+        {
+            if (_minKeysInput.Value > _maxKeysInput.Value)
             {
-                _maxKeysInput.Value = _minKeysInput.Value;
+                if (sender == _minKeysInput)
+                {
+                    _maxKeysInput.Value = _minKeysInput.Value;
+                }
+                else
+                {
+                    _minKeysInput.Value = _maxKeysInput.Value;
+                }
             }
-            else
-            {
-                _minKeysInput.Value = _maxKeysInput.Value;
-            }
+        }
+        finally
+        {
+            _updatingRange = false;
         }
 
         _prankService.SetRange((int)_minKeysInput.Value, (int)_maxKeysInput.Value);
         SettingsStore.Save(_prankService);
     }
 
-    private void ToggleService()
-    {
-        if (_prankService.IsRunning)
-        {
-            _prankService.Stop();
-            return;
-        }
-
-        try
-        {
-            _prankService.Start();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(
-                this,
-                $"Could not start keyboard hook: {ex.Message}",
-                "PranKey",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
-        }
-    }
-
     private void UpdateUi()
     {
-        if (IsDisposed || Disposing)
+        if (IsDisposed || Disposing || !IsHandleCreated)
         {
             return;
         }
@@ -255,6 +253,8 @@ public sealed class MainForm : Form
         if (disposing)
         {
             _prankService.StateChanged -= _stateChangedHandler;
+            _statusFont.Dispose();
+            _bodyFont.Dispose();
         }
 
         base.Dispose(disposing);
